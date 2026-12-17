@@ -273,7 +273,7 @@ function stp(label,sub,o,key,max,onch){const v=h('span',{class:'sv',text:o[key]|
   const ch=d=>{let n=(o[key]||0)+d;if(n<0)n=0;if(max!=null&&n>max)n=max;o[key]=n;v.textContent=n;onch&&onch()};
   return h('div',{class:'stp'},h('div',{class:'grow'},h('b',{text:label}),sub?h('span',{class:'muted',text:sub}):null),
     h('div',{class:'ctl'},h('button',{type:'button','aria-label':'Menos',onclick:()=>ch(-1)},'−'),v,h('button',{type:'button','aria-label':'Más',onclick:()=>ch(1)},'+')))}
-const fld=(l,el)=>h('label',{class:'fld'},h('span',{text:l}),el);
+const fld=(l,el)=>h(['INPUT','TEXTAREA','SELECT'].includes(el.tagName)?'label':'div',{class:'fld'},h('span',{text:l}),el);
 const inp=(p)=>h('input',{class:'inp',...p});
 
 /* ---------- Pedidos ---------- */
