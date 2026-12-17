@@ -455,7 +455,7 @@ function ajustes(){const cfg=S.config;const n=inp({value:cfg.negocio||''});
 function respaldo(){const txt=JSON.stringify({app:'botellones',v:1,fecha:new Date().toISOString(),clientes:S.clientes,pedidos:S.pedidos,movs:S.movs,config:S.config});
   const ta=h('textarea',{class:'inp',readonly:true,style:'min-height:160px;font-size:13px'});ta.value=txt;
   sheet('Respaldo',h('p',{class:'muted',text:'Toca Copiar y pégalo en Notas o en un chat contigo mismo.'}),ta,
-    h('button',{class:'btn pri wide',style:'margin-top:10px',onclick:async()=>{try{await navigator.clipboard.writeText(txt);toast('Respaldo copiado')}catch(e){ta.select();toast('Mantén presionado el texto y elige Copiar')}}},'Copiar'))}
+    h('button',{class:'btn pri wide',style:'margin-top:10px',onclick:async()=>{try{await navigator.clipboard.writeText(txt);put('config',{...S.config,ultimoExcel:Date.now()});toast('Respaldo copiado')}catch(e){ta.select();toast('Mantén presionado el texto y elige Copiar')}}},'Copiar'))}
 function importar(){const ta=h('textarea',{class:'inp',placeholder:'Pega aquí el respaldo',style:'min-height:140px;font-size:13px'});
   const file=h('input',{type:'file',accept:'application/json,.json,.txt',class:'inp'});
   file.addEventListener('change',()=>{const f=file.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{ta.value=String(r.result)};r.readAsText(f)});
@@ -496,10 +496,17 @@ async function excel(btn){
     add('Abonos y deudas',abonos,'Sin abonos');add('Inventario',inv,'Sin movimientos');add('Arqueos',arq,'Sin arqueos');
     const buf=X.write(wb,{bookType:'xlsx',type:'array'});
     await dl.save({filename:(S.config.negocio||'Botellones').replace(/[^\w\s.-]/g,'').trim().replace(/\s+/g,' ')+' '+hoy()+'.xlsx',data:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})});
-    toast('Excel listo')}
+    put('config',{...S.config,ultimoExcel:Date.now()});toast('Excel listo')}
   catch(e){toast('No se pudo descargar el Excel')}
   finally{btn.disabled=false;btn.textContent='Descargar Excel'}}
 
+const DIAS7=7*864e5;
+function alertaExcel(){const ent=Object.values(S.pedidos).filter(p=>p.estado==='entregado');if(!ent.length)return null;
+  const desde=+S.config.ultimoExcel||Math.min(...ent.map(p=>p.entregadoTs||p.creado||Date.now()));const d=Math.floor((Date.now()-desde)/864e5);
+  if(Date.now()-desde<DIAS7)return null;return S.config.ultimoExcel?'Hace '+d+' días no descargas el Excel':'Aún no has descargado el Excel de respaldo'}
+function excelCard(){const t=alertaExcel();if(!t)return null;
+  return h('div',{class:'card row',style:'background:var(--warnBg)'},h('div',{class:'grow'},h('b',{text:t}),h('div',{class:'muted',text:'Guárdalo en una carpeta o en Drive. Así tienes copia de las ventas, clientes y caja.'})),
+    h('button',{class:'btn pri',onclick:e=>excel(e.currentTarget)},'Descargar Excel'))}
 /* ---------- Arqueo ---------- */
 const MC=[['efectivo','Efectivo'],['nequi','Nequi'],['daviplata','Daviplata']];
 const arqueosDe=f=>Object.values(S.movs).filter(m=>m.tipo==='arqueo'&&m.fecha===f).sort((a,b)=>b.ts-a.ts);
@@ -549,6 +556,7 @@ function vHoy(){const hy=hoy();const R=caja('hoy');
       h('h2',{class:'serif',text:hoyP.length?(hoyP.length===1?'1 entrega pendiente':hoyP.length+' entregas pendientes'):(und?'Todo entregado':'Listo para vender')}),
       h('div',{class:'kpis'},kpi(money(R.ventas),'Vendido hoy',true),kpi(String(und),und===1?'Botellón entregado':'Botellones entregados'),kpi(money(R.cobrado),'Cobrado hoy'))),
     alertaArqueo()?arqueoCard():null,
+    excelCard(),
     sec('Por entregar',hoyP.length?String(hoyP.length):null),
     hoyP.length?hoyP.map(pedidoCard):h('div',{class:'empty',text:'Sin entregas pendientes. Cuando un cliente pida, toca “+ Venta”.'}),
     prox.length?[sec('Próximos días',String(prox.length)),prox.map(pedidoCard)]:null,
@@ -588,7 +596,7 @@ function vCaja(){const R=caja(rCaja);const {porCobrar}=calc();const neto=R.cobra
   const rs=[['hoy','Hoy'],['semana','Semana'],['mes','Mes'],['todo','Todo']];
   const fila=(l,v,b)=>h('div',{class:'li'},h('span',{text:l}),b?h('b',{text:v}):h('span',{text:v}));
   fill($('#v-caja'),h('div',{class:'hero',style:'padding-bottom:8px'},h('h2',{class:'serif',text:'Caja'})),
-    h('div',{style:'margin-bottom:12px'},arqueoCard()),
+    h('div',{style:'margin-bottom:12px'},arqueoCard(),excelCard()),
     seg(rs,()=>rCaja,v=>{rCaja=v;vCaja()}),
     h('div',{class:'kpis',style:'margin-top:14px'},kpi(money(R.ventas),'Ventas',true),kpi(money(R.cobrado),'Cobrado'),kpi(money(neto),'Queda (cobrado − gastos)')),
     sec('Detalle'),
