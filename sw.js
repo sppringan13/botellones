@@ -1,5 +1,5 @@
 // Guarda la app en el teléfono para que abra aunque la señal sea mala.
-const C = 'botellones-v4';
+const C = 'botellones-v5';
 const CORE = ['./', './index.html', './config.js', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
