@@ -166,7 +166,7 @@ const parseD=s=>{const [y,m,d]=String(s).split('-').map(Number);return new Date(
 const fechaCorta=s=>new Intl.DateTimeFormat('es-CO',{day:'numeric',month:'short'}).format(parseD(s));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const num=v=>parseInt(String(v).replace(/\D/g,''),10)||0;
-const DEF={negocio:'Botellones',p18:15000,p11:9000,c18:7000,c11:5500,e18:32000,e11:0,tot18:0,tot11:0,horaArqueo:18,base:0,pa1:0,pa2:0,pa3:0,ca1:0,ca2:0,ca3:0,minLlenos:4};
+const DEF={negocio:'Botellones',p18:15000,p11:9000,c18:7000,c11:5500,e18:32000,e11:0,tot18:0,tot11:0,horaArqueo:18,base:0,pa1:35000,pa2:20000,pa3:20000,ca1:0,ca2:0,ca3:0,minLlenos:4};
 const S={clientes:{},pedidos:{},movs:{},config:{...DEF}};
 const METODOS=[['efectivo','Efectivo'],['nequi','Nequi'],['daviplata','Daviplata'],['fiado','Fiado']];
 const metodoTxt=k=>(METODOS.find(m=>m[0]===k)||['','—'])[1];
@@ -219,7 +219,7 @@ function calc(){
     I.ll18-=(p.r18||0)+(p.v18||0);I.ll11-=(p.r11||0)+(p.v11||0);for(const [k] of ACC)I.ac[k]-=p[k]||0;
     const c=C[p.clienteId];if(!c)continue;
     for(const k of ['18','11']){const miss=Math.max(0,(p['r'+k]||0)-(p['d'+k]||0));const fi=fiadosDe(p,k);c['f'+k]+=fi;c['p'+k]+=miss-fi+(p['v'+k]||0)}
-    if(p.metodo==='fiado')c.saldo+=p.total||0;
+    c.saldo+=p.usaSaldo||0;if(p.metodo==='fiado')c.saldo+=(p.total||0)-(p.usaSaldo||0);
     if((p.fechaEnt||'')>c.ultimo)c.ultimo=p.fechaEnt;
   }
   for(const m of Object.values(S.movs)){const c=C[m.clienteId];
@@ -237,10 +237,11 @@ function calc(){
   I.pr18=0;I.pr11=0;I.fi18=0;I.fi11=0;let porCobrar=0;
   for(const c of Object.values(C)){for(const k of ['18','11']){const x=Math.min(Math.max(0,c['f'+k]),c['rc'+k]);c['f'+k]-=x;c['p'+k]-=c['rc'+k]-x;I['pr'+k]+=c['p'+k]+c['f'+k];I['fi'+k]+=c['f'+k]}if(c.saldo>0)porCobrar+=c.saldo}
   I.va18=(+S.config.tot18||0)-I.ve18-I.pr18-I.ll18;I.va11=(+S.config.tot11||0)-I.ve11-I.pr11-I.ll11;
-  const PEND={},byC={},ab={},de={};
+  const PEND={},byC={},ab={},de={},us={};
+  for(const p of Object.values(S.pedidos))if(p.estado==='entregado'&&p.usaSaldo)us[p.clienteId]=(us[p.clienteId]||0)+p.usaSaldo;
   for(const p of Object.values(S.pedidos))if(p.estado==='entregado'&&p.metodo==='fiado')(byC[p.clienteId]=byC[p.clienteId]||[]).push(p);
   for(const m of Object.values(S.movs)){if(m.tipo==='abono')ab[m.clienteId]=(ab[m.clienteId]||0)+(m.valor||0);if(m.tipo==='deuda')de[m.clienteId]=(de[m.clienteId]||0)+(m.valor||0)}
-  for(const id in byC){let rem=(ab[id]||0)-(de[id]||0);for(const p of byC[id].sort((x,y)=>(x.entregadoTs||0)-(y.entregadoTs||0))){const pg=Math.min(p.total||0,Math.max(0,rem));rem-=pg;PEND[p.id]=(p.total||0)-pg}}
+  for(const id in byC){let rem=(ab[id]||0)-(de[id]||0)-(us[id]||0);for(const p of byC[id].sort((x,y)=>(x.entregadoTs||0)-(y.entregadoTs||0))){const base=(p.total||0)-(p.usaSaldo||0);const pg=Math.min(base,Math.max(0,rem));rem-=pg;PEND[p.id]=base-pg}}
   return{C,I,porCobrar,PEND};
 }
 function fiadosDe(p,k){const miss=Math.max(0,(p['r'+k]||0)-(p['d'+k]||0));return p['n'+k]!=null?Math.min(miss,p['n'+k]):(p['m'+k]==='fiado'?miss:0)}
@@ -248,17 +249,18 @@ function rango(k){const d=new Date();if(k==='hoy')return[hoy(),hoy()];
   if(k==='semana'){const x=new Date(d);x.setDate(x.getDate()-((x.getDay()+6)%7));return[dstr(x),hoy()]}
   if(k==='mes')return[dstr(new Date(d.getFullYear(),d.getMonth(),1)),hoy()];return['0000-00-00','9999-12-31']}
 function cajaDia(f){return caja(null,[f,f])}
-function caja(k,rg){const [a,b]=rg||rango(k);const R={ventas:0,cobrado:0,fiado:0,abonos:0,gastos:0,met:{efectivo:0,nequi:0,daviplata:0},u:{r18:0,r11:0,v18:0,v11:0,a1:0,a2:0,a3:0},env:0,n:0,gl:[],gm:{efectivo:0,nequi:0,daviplata:0}};
+function caja(k,rg){const [a,b]=rg||rango(k);const R={ventas:0,cobrado:0,fiado:0,abonos:0,gastos:0,met:{efectivo:0,nequi:0,daviplata:0},u:{r18:0,r11:0,v18:0,v11:0,a1:0,a2:0,a3:0},favor:0,env:0,n:0,gl:[],gm:{efectivo:0,nequi:0,daviplata:0}};
   const inR=f=>f>=a&&f<=b;
   for(const p of Object.values(S.pedidos)){if(p.estado!=='entregado'||!inR(p.fechaEnt))continue;R.n++;R.ventas+=p.total||0;for(const k in R.u)R.u[k]+=p[k]||0;
-    if(p.metodo==='fiado')R.fiado+=p.total||0;else{R.cobrado+=p.total||0;R.met[p.metodo]=(R.met[p.metodo]||0)+(p.total||0)}}
+    const us=p.usaSaldo||0,resto=(p.total||0)-us;R.favor+=us;
+    if(p.metodo==='fiado')R.fiado+=resto;else{R.cobrado+=resto;R.met[p.metodo]=(R.met[p.metodo]||0)+resto}}
   for(const m of Object.values(S.movs)){if(!inR(m.fecha))continue;
     if(m.tipo==='abono'){R.abonos+=m.valor||0;R.cobrado+=m.valor||0;R.met[m.metodo]=(R.met[m.metodo]||0)+(m.valor||0)}
     if(m.tipo==='ventaEnvase'){R.env+=m.valor||0;R.ventas+=m.valor||0;R.cobrado+=m.valor||0;R.met[m.metodo]=(R.met[m.metodo]||0)+(m.valor||0)}
     if(m.tipo==='gasto'){R.gastos+=m.valor||0;R.gl.push(m);R.gm[m.metodo||'efectivo']=(R.gm[m.metodo||'efectivo']||0)+(m.valor||0)}}
   R.gl.sort((x,y)=>y.ts-x.ts);R.costo=(R.u.r18+R.u.v18)*(+S.config.c18||0)+(R.u.r11+R.u.v11)*(+S.config.c11||0)+ACC.reduce((t,[k])=>t+R.u[k]*(+S.config['c'+k]||0),0);return R}
 const itemsTxt=p=>ALL.filter(([k])=>p[k]>0).map(([k,l])=>p[k]+' × '+l);
-const PK={r18:'p18',r11:'p11',a1:'pa1',a2:'pa2',a3:'pa3'};const precio=k=>+S.config[PK[k]||k]||0;
+const PK={r18:'p18',r11:'p11',a1:'pa1',a2:'pa2',a3:'pa3'};const precio=k=>{const q=PK[k]||k;return +S.config[q]||+DEF[q]||0};
 const totalDe=p=>ALL.reduce((s,[k])=>s+(p[k]||0)*precio(k),0);
 
 /* ---------- Enlaces ---------- */
@@ -301,20 +303,26 @@ function nuevoPedido(clienteId,preset){
   const f={clienteId:clienteId||null,r18:0,r11:0,v18:0,v11:0,metodo:'efectivo',fecha:hoy(),...(preset||{})};
   let manual=false,nuevo=false;
   const tot=inp({inputmode:'numeric',value:money(totalDe(f))});
-  tot.addEventListener('input',()=>{manual=true});tot.addEventListener('blur',()=>{tot.value=money(num(tot.value))});
-  let envB=null;const upd=()=>{if(!manual)tot.value=money(totalDe(f));envB&&envB.draw()};
+  let credB=null;f.useCred=f.useCred??true;
+  const credito=()=>{const c=f.clienteId&&calc().C[f.clienteId];return c?Math.max(0,-c.saldo):0};
+  const drawCred=()=>{if(!credB)return;const cr=credito();if(!cr){fill(credB);return}const t=num(tot.value),u=f.useCred?Math.min(cr,t):0;
+    fill(credB,h('div',{class:'card',style:'background:var(--soft);margin:0 0 12px'},h('b',{text:'Saldo a favor: '+money(cr)}),
+      h('div',{class:'muted',text:f.useCred?'Se descuentan '+money(u)+'. A cobrar ahora: '+money(t-u)+(cr-u>0?'. Le quedan '+money(cr-u)+' a favor.':'.'):'No se usará en esta venta.'}),
+      h('button',{type:'button',class:'btn'+(f.useCred?' pri':''),style:'margin-top:8px','aria-pressed':String(f.useCred),onclick:()=>{f.useCred=!f.useCred;drawCred()}},(f.useCred?'✓ ':'')+'Usar saldo a favor')))};
+  tot.addEventListener('input',()=>{manual=true;drawCred()});tot.addEventListener('blur',()=>{tot.value=money(num(tot.value))});
+  let envB=null;const upd=()=>{if(!manual)tot.value=money(totalDe(f));envB&&envB.draw();drawCred()};
   const cliBox=h('div');
   const nN=inp({placeholder:'Nombre',autocomplete:'off'}),nT=inp({placeholder:'Celular',inputmode:'tel'}),nD=inp({placeholder:'Dirección (calle, número, apto)'});
   function drawCli(){
     if(f.clienteId&&S.clientes[f.clienteId]){const c=S.clientes[f.clienteId];
-      fill(cliBox,h('div',{class:'sel'},h('div',{class:'grow'},h('b',{text:c.nombre}),h('div',{class:'muted',text:c.direccion||'Sin dirección'})),h('button',{class:'btn ghost',type:'button',onclick:()=>{f.clienteId=null;drawCli()}},'Cambiar')));envB&&envB.draw();return}
+      fill(cliBox,h('div',{class:'sel'},h('div',{class:'grow'},h('b',{text:c.nombre}),h('div',{class:'muted',text:c.direccion||'Sin dirección'})),h('button',{class:'btn ghost',type:'button',onclick:()=>{f.clienteId=null;drawCli()}},'Cambiar')));envB&&envB.draw();drawCred();return}
     if(nuevo){fill(cliBox,nN,h('div',{style:'height:8px'}),nT,h('div',{style:'height:8px'}),nD,h('button',{class:'btn ghost',type:'button',style:'margin-top:8px',onclick:()=>{nuevo=false;drawCli()}},'Elegir cliente existente'));nN.focus();return}
     const q=inp({type:'search',placeholder:'Buscar cliente',autocomplete:'off'});const res=h('div',{class:'pick'});
     const list=()=>{const t=q.value.trim().toLowerCase();const arr=Object.values(S.clientes).filter(c=>!t||(c.nombre+' '+(c.direccion||'')+' '+(c.tel||'')).toLowerCase().includes(t)).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')).slice(0,8);
       fill(res,...arr.map(c=>h('button',{type:'button',onclick:()=>{f.clienteId=c.id;drawCli()}},h('b',{text:c.nombre}),h('div',{class:'muted',text:c.direccion||''}))),
         h('button',{type:'button',style:'color:var(--acc);font-weight:700',onclick:()=>{nuevo=true;nN.value=q.value;drawCli()}},'+ Cliente nuevo'))};
     q.addEventListener('input',list);list();fill(cliBox,q,res)}
-  drawCli();envB=envBlock(f,()=>dispCli(f.clienteId));
+  credB=h('div');drawCli();envB=envBlock(f,()=>dispCli(f.clienteId));drawCred();
   const nota=inp({placeholder:'Opcional: “dejar en portería”, “llamar al llegar”',value:f.nota||''});
   const fecha=inp({type:'date',value:f.fecha});
   function guardar(entregarYa){
@@ -322,7 +330,7 @@ function nuevoPedido(clienteId,preset){
     if(!f.clienteId){if(nuevo&&nN.value.trim()){const c={id:uid(),nombre:nN.value.trim(),tel:nT.value.trim(),direccion:nD.value.trim(),creado:Date.now()};put('clientes',c);f.clienteId=c.id}
       else return toast('Elige o crea el cliente')}
     if(!ALL.some(([k])=>f[k]>0))return toast('Agrega al menos un producto');
-    const p={id:f.id||uid(),clienteId:f.clienteId,creado:f.creado||Date.now(),fecha:f.fecha||hoy(),r18:f.r18||0,r11:f.r11||0,a1:f.a1||0,a2:f.a2||0,a3:f.a3||0,total:num(tot.value),metodo:f.metodo,estado:'pendiente',nota:nota.value.trim()};
+    const p={id:f.id||uid(),clienteId:f.clienteId,creado:f.creado||Date.now(),fecha:f.fecha||hoy(),r18:f.r18||0,r11:f.r11||0,a1:f.a1||0,a2:f.a2||0,a3:f.a3||0,total:num(tot.value),usaSaldo:f.useCred?Math.min(credito(),num(tot.value)):0,useCred:f.useCred,metodo:f.metodo,estado:'pendiente',nota:nota.value.trim()};
     if(entregarYa){Object.assign(p,{estado:'entregado',d18:f.d18||0,d11:f.d11||0,n18:f.n18||0,n11:f.n11||0,m18:f.m18||'prestamo',m11:f.m11||'prestamo',fechaEnt:hoy(),entregadoTs:Date.now()})}
     put('pedidos',p);closeSheet();
     if(entregarYa){const e=envResumen(p);toast(e?'Entregado · '+e:'Entregado')}else toast('Queda pendiente por entregar')}
@@ -334,6 +342,7 @@ function nuevoPedido(clienteId,preset){
       ...ACC.map(([k,l])=>stp(l,precio(k)?money(precio(k)):'Pon el precio en Caja → Precios y respaldo',f,k,null,upd))),
     envB,
     h('div',{class:'total'},h('b',{text:'Total'}),tot),
+    credB,
     fld('Pago',seg(METODOS,()=>f.metodo,v=>f.metodo=v)),
     fld('Nota',nota),
     h('p',{class:'muted',text:'Lo normal es que entregue el vacío al recibir el lleno. Si no lo devolvió, toca “No devolvió envase”. “Entregar más tarde” lo pregunta al entregar.'}),
@@ -348,20 +357,20 @@ function entregar(p){const cl=S.clientes[p.clienteId];
       put('pedidos',x);closeSheet();const e=envResumen(x);toast(e?'Entregado · '+e:'Entregado')}},'Confirmar entrega'))
 }
 function pedidoMenu(p){const cl=S.clientes[p.clienteId];
-  sheet('Pedido',h('div',{class:'chips',style:'margin:0 0 14px'},itemsTxt(p).map(t=>h('span',{class:'chip',text:t})),h('span',{class:'chip acc',text:money(p.total)+' · '+metodoTxt(p.metodo)})),
+  sheet('Pedido',h('div',{class:'chips',style:'margin:0 0 14px'},itemsTxt(p).map(t=>h('span',{class:'chip',text:t})),h('span',{class:'chip acc',text:money(p.total)+' · '+pagoTxt(p)})),
     h('div',{class:'acts'},
       p.estado==='pendiente'?h('button',{class:'btn',onclick:()=>{closeSheet();nuevoPedido(p.clienteId,{...p})}},'Editar'):null,
       p.estado==='entregado'?h('button',{class:'btn',onclick:()=>{put('pedidos',{...p,estado:'pendiente',fechaEnt:null,d18:0,d11:0,n18:0,n11:0,m18:null,m11:null});closeSheet();toast('Entrega deshecha')}},'Deshacer entrega'):null,
       cl?h('button',{class:'btn',onclick:()=>{closeSheet();verCliente(cl.id)}},'Ver cliente'):null,
       h('button',{class:'btn bad',onclick:()=>confirmar('Se borra este pedido y deja de contar en caja e inventario.','Borrar pedido',()=>{del('pedidos',p.id);toast('Pedido borrado')})},'Borrar')))}
-function pedidoCard(p){const c=S.clientes[p.clienteId];const pend=p.estado==='pendiente';const hy=hoy();const K=CALC||calc();const pe=!pend&&p.metodo==='fiado'?(K.PEND[p.id]??p.total):null;
+function pedidoCard(p){const c=S.clientes[p.clienteId];const pend=p.estado==='pendiente';const hy=hoy();const K=CALC||calc();const pe=!pend&&p.metodo==='fiado'?(K.PEND[p.id]??((p.total||0)-(p.usaSaldo||0))):null;
   return h('div',{class:'card'+(pend?'':' done')},
     h('div',{class:'row tap',onclick:()=>pedidoMenu(p)},h('div',{class:'grow'},h('b',{text:c?c.nombre:'Cliente eliminado'}),h('div',{class:'muted',text:c&&c.direccion?c.direccion:''})),
-      h('div',{class:'amt'},h('b',{text:money(p.total)}),h('div',{class:'muted',text:pe==null?metodoTxt(p.metodo):pe>0?'Fiado':'Fiado · pagado'}))),
+      h('div',{class:'amt'},h('b',{text:money(p.total)}),h('div',{class:'muted',text:pe==null?pagoTxt(p):pe>0?'Fiado':'Fiado · pagado'}))),
     h('div',{class:'chips'},itemsTxt(p).map(t=>h('span',{class:'chip',text:t})),
       pend&&p.fecha<hy?h('span',{class:'chip warn',text:'Atrasado · '+fechaCorta(p.fecha)}):null,
       pend&&p.fecha>hy?h('span',{class:'chip',text:'Para el '+fechaCorta(p.fecha)}):null,
-      pe!=null?h('span',{class:'chip '+(pe>0?'warn':'acc'),text:pe>0?(pe<p.total?'Debe '+money(pe)+' (abonó '+money(p.total-pe)+')':'Debe '+money(pe)):'Pagado'}):null,
+      pe!=null?h('span',{class:'chip '+(pe>0?'warn':'acc'),text:pe>0?(pe<(p.total||0)-(p.usaSaldo||0)?'Debe '+money(pe)+' (abonó '+money((p.total||0)-(p.usaSaldo||0)-pe)+')':'Debe '+money(pe)):'Pagado'}):null,
       !pend&&envResumen(p)?h('span',{class:'chip warn',text:'Envase: '+envResumen(p)}):null,
       p.nota?h('span',{class:'chip',text:p.nota}):null),
     pend?h('div',{class:'acts'},h('button',{class:'btn pri',onclick:()=>entregar(p)},'Entregado'),
@@ -395,13 +404,13 @@ function verCliente(id){const c=S.clientes[id];if(!c)return;const k=calc().C[id]
     h('div',{class:'kpis',style:'margin:14px 0'},
       h('div',{class:'kpi'},h('div',{class:'n',text:k.p18+k.p11}),h('div',{class:'l',text:'Envases en préstamo'})),
       h('div',{class:'kpi'+(k.f18+k.f11>0?' acc':'')},h('div',{class:'n',text:k.f18+k.f11}),h('div',{class:'l',text:'Envases fiados'})),
-      h('div',{class:'kpi'+(k.saldo>0?' acc':'')},h('div',{class:'n',text:money(k.saldo)}),h('div',{class:'l',text:'Debe'}))),
+      k.saldo<0?h('div',{class:'kpi acc'},h('div',{class:'n',text:money(-k.saldo)}),h('div',{class:'l',text:'Saldo a favor'})):h('div',{class:'kpi'+(k.saldo>0?' acc':'')},h('div',{class:'n',text:money(k.saldo)}),h('div',{class:'l',text:'Debe'}))),
     (k.p18+k.p11+k.f18+k.f11)?h('p',{class:'muted',text:'Préstamo: '+k.p18+' de 18,9 L y '+k.p11+' de 11,9 L · Fiados: '+k.f18+' de 18,9 L y '+k.f11+' de 11,9 L'}):null,
     (k.o18||k.o11)?h('p',{class:'muted',text:'Envases propios del cliente: '+k.o18+' de 18,9 L y '+k.o11+' de 11,9 L'}):null,
     h('div',{class:'acts'},
       h('button',{class:'btn pri',onclick:()=>{closeSheet();nuevoPedido(id)}},'Nueva venta'),
       ult?h('button',{class:'btn',onclick:()=>{closeSheet();nuevoPedido(id,{r18:(ult.r18||0)+(ult.v18||0),r11:(ult.r11||0)+(ult.v11||0),v18:0,v11:0,metodo:ult.metodo})}},'Lo mismo de la vez pasada'):null,
-      k.saldo>0?h('button',{class:'btn',onclick:()=>abono(id,k.saldo)},'Registrar abono'):null,
+      h('button',{class:'btn',onclick:()=>abono(id,k.saldo)},k.saldo>0?'Registrar abono':'Abono anticipado'),
       (k.p18+k.f18>0||k.p11+k.f11>0)?h('button',{class:'btn',onclick:()=>recoger(id,k)},'Recoger envases'):null,
       c.direccion?link(maps(c),'Mapa'):null,
       c.tel?link(wa(c.tel,'Hola '+c.nombre+', ¿te llevo agua hoy?'),'WhatsApp'):null,
@@ -414,10 +423,12 @@ function verCliente(id){const c=S.clientes[id];if(!c)return;const k=calc().C[id]
       h('button',{class:'btn ghost',onclick:()=>clienteForm(c)},'Editar datos'),
       h('button',{class:'btn ghost',onclick:()=>corregir(id,k)},'Corregir envases'),
       h('button',{class:'btn ghost bad',onclick:()=>confirmar('Se borra '+c.nombre+'. Sus pedidos siguen en caja como “Cliente eliminado”.','Borrar cliente',()=>{del('clientes',id);toast('Cliente borrado')})},'Borrar')))}
+const pagoTxt=p=>{const u=p.usaSaldo||0;if(!u)return metodoTxt(p.metodo);if(u>=(p.total||0))return 'Saldo a favor';return 'Saldo a favor + '+metodoTxt(p.metodo)};
 const envTxt=m=>[m.t18?m.t18+' de 18,9 L':'',m.t11?m.t11+' de 11,9 L':''].filter(Boolean).join(' y ')||'0';
 function abono(id,saldo,sug){const o={metodo:'efectivo'};const v=inp({inputmode:'numeric',value:money(sug??saldo)});v.addEventListener('blur',()=>v.value=money(num(v.value)));
-  sheet('Registrar abono',h('p',{class:'muted',text:'Debe '+money(saldo)}),fld('Valor',v),fld('Cómo pagó',seg(METODOS.slice(0,3),()=>o.metodo,x=>o.metodo=x)),
-    h('button',{class:'btn pri wide',onclick:()=>{const n=num(v.value);if(!n)return toast('Escribe el valor');mov({tipo:'abono',clienteId:id,valor:n,metodo:o.metodo});closeSheet();toast('Abono registrado')}},'Guardar abono'))}
+  if(!(saldo>0)&&sug==null)v.value='';
+  sheet(saldo>0?'Registrar abono':'Abono anticipado',h('p',{class:'muted',text:saldo>0?'Debe '+money(saldo)+'. Si abona de más, el resto queda como saldo a favor.':(saldo<0?'Ya tiene '+money(-saldo)+' a favor. ':'')+'Lo que abone queda como saldo a favor para su próxima compra.'}),fld('Valor',v),fld('Cómo pagó',seg(METODOS.slice(0,3),()=>o.metodo,x=>o.metodo=x)),
+    h('button',{class:'btn pri wide',onclick:()=>{const n=num(v.value);if(!n)return toast('Escribe el valor');mov({tipo:'abono',clienteId:id,valor:n,metodo:o.metodo});closeSheet();toast(n>saldo?'Abono registrado · queda '+money(n-saldo)+' a favor':'Abono registrado')}},'Guardar abono'))}
 function recoger(id,k){const o={t18:0,t11:0};
   const sub=(p,f)=>'Tiene '+(p+f)+(f?' ('+f+' fiado'+(f>1?'s':'')+', se descuentan primero)':'');
   sheet('Recoger envases',h('p',{class:'muted',text:'Envases vacíos que te devolvió sin pedir agua.'}),
@@ -457,7 +468,7 @@ function gasto(){const o={metodo:'efectivo'};const c=inp({placeholder:'Ej: gasol
   sheet('Nuevo gasto',fld('Concepto',c),fld('Valor',v),fld('Pagado con',seg(METODOS.slice(0,3),()=>o.metodo,x=>o.metodo=x)),
     h('button',{class:'btn pri wide',onclick:()=>{if(!num(v.value))return toast('Escribe el valor');mov({tipo:'gasto',concepto:c.value.trim()||'Gasto',valor:num(v.value),metodo:o.metodo});closeSheet();toast('Gasto guardado')}},'Guardar'))}
 function ajustes(){const cfg=S.config;const n=inp({value:cfg.negocio||''});
-  const ps=[['p18','Precio botellón 18,9 L'],['p11','Precio botellón 11,9 L'],['c18','Costo embotelladora 18,9 L'],['c11','Costo embotelladora 11,9 L'],...ACC.map(([k,l])=>['p'+k,'Precio '+l.toLowerCase()]),...ACC.map(([k,l])=>['c'+k,'Costo '+l.toLowerCase()])].map(([k,l])=>[k,inp({inputmode:'numeric',value:money(cfg[k])}),l]);
+  const ps=[['p18','Precio botellón 18,9 L'],['p11','Precio botellón 11,9 L'],['c18','Costo embotelladora 18,9 L'],['c11','Costo embotelladora 11,9 L'],...ACC.map(([k,l])=>['p'+k,'Precio '+l.toLowerCase()]),...ACC.map(([k,l])=>['c'+k,'Costo '+l.toLowerCase()])].map(([k,l])=>[k,inp({inputmode:'numeric',value:money(+cfg[k]||+DEF[k]||0)}),l]);
   const ha=inp({inputmode:'numeric',value:String(cfg.horaArqueo??18)}),ml=inp({inputmode:'numeric',value:String(cfg.minLlenos??4)});
   sheet('Ajustes',fld('Nombre del negocio',n),...ps.map(([k,i,l])=>fld(l,i)),fld('Hora del aviso de arqueo (0 a 23)',ha),fld('Avisar cuando queden estos llenos o menos',ml),
     h('button',{class:'btn pri wide',onclick:()=>{const x={...S.config,negocio:n.value.trim()||'Botellones'};for(const [k,i] of ps)x[k]=num(i.value);x.horaArqueo=Math.min(23,num(ha.value));x.minLlenos=num(ml.value);put('config',x);closeSheet();toast('Ajustes guardados')}},'Guardar'),
@@ -489,9 +500,9 @@ async function excel(btn){
     const ped=Object.values(S.pedidos).sort((a,b)=>(a.entregadoTs||a.creado||0)-(b.entregadoTs||b.creado||0));
     const ventas=ped.map(p=>({'Fecha':p.fechaEnt||p.fecha,'Hora':hora(p.entregadoTs||p.creado),'Cliente':cn(p.clienteId),'Dirección':(S.clientes[p.clienteId]||{}).direccion||'',
       'Botellones 18,9 L':(p.r18||0)+(p.v18||0),'Botellones 11,9 L':(p.r11||0)+(p.v11||0),'Base blanca':p.a1||0,'Base azul':p.a2||0,'Bomba manual':p.a3||0,'Vacíos recibidos 18,9 L':p.d18||0,'Vacíos recibidos 11,9 L':p.d11||0,'Envase sin devolver':p.estado==='entregado'?envResumen(p):'',
-      'Total':p.total||0,'Pago':metodoTxt(p.metodo),'Estado':p.estado==='entregado'?'Entregado':'Pendiente','Nota':p.nota||''}));
+      'Total':p.total||0,'Pagado con saldo a favor':p.usaSaldo||0,'Pago':pagoTxt(p),'Estado':p.estado==='entregado'?'Entregado':'Pendiente','Nota':p.nota||''}));
     const clientes=Object.values(S.clientes).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')).map(c=>{const k=C[c.id];return{'Nombre':c.nombre,'Celular':c.tel||'','Dirección':c.direccion||'',
-      'Envases en préstamo 18,9 L':k.p18,'Envases en préstamo 11,9 L':k.p11,'Envases fiados 18,9 L':k.f18,'Envases fiados 11,9 L':k.f11,'Envases propios 18,9 L':k.o18,'Envases propios 11,9 L':k.o11,'Debe':k.saldo,'Última compra':k.ultimo||'','Notas':c.notas||''}});
+      'Envases en préstamo 18,9 L':k.p18,'Envases en préstamo 11,9 L':k.p11,'Envases fiados 18,9 L':k.f18,'Envases fiados 11,9 L':k.f11,'Envases propios 18,9 L':k.o18,'Envases propios 11,9 L':k.o11,'Debe':Math.max(0,k.saldo),'Saldo a favor':Math.max(0,-k.saldo),'Última compra':k.ultimo||'','Notas':c.notas||''}});
     const mv=Object.values(S.movs).sort((a,b)=>a.ts-b.ts);
     const gastos=mv.filter(m=>m.tipo==='gasto').map(m=>({'Fecha':m.fecha,'Hora':hora(m.ts),'Concepto':m.concepto||'','Valor':m.valor||0,'Pagado con':metodoTxt(m.metodo||'efectivo')}));
     const abonos=mv.filter(m=>m.tipo==='abono'||m.tipo==='deuda').map(m=>({'Fecha':m.fecha,'Cliente':cn(m.clienteId),'Tipo':m.tipo==='abono'?'Abono':'Deuda inicial','Valor':m.valor||0,'Pago':m.tipo==='abono'?metodoTxt(m.metodo):''}));
@@ -591,7 +602,7 @@ function vClientes(){const {C}=calc();const t=$('#qCli').value.trim().toLowerCas
     return h('div',{class:'card tap',onclick:()=>verCliente(c.id)},h('b',{text:c.nombre}),h('div',{class:'muted',text:c.direccion||c.tel||''}),
       h('div',{class:'chips'},k.p18?h('span',{class:'chip',text:k.p18+' × 18,9 L en préstamo'}):null,k.p11?h('span',{class:'chip',text:k.p11+' × 11,9 L en préstamo'}):null,
         k.f18?h('span',{class:'chip warn',text:'Debe '+k.f18+' envase'+(k.f18>1?'s':'')+' 18,9 L'}):null,k.f11?h('span',{class:'chip warn',text:'Debe '+k.f11+' envase'+(k.f11>1?'s':'')+' 11,9 L'}):null,
-        k.saldo>0?h('span',{class:'chip warn',text:'Debe '+money(k.saldo)}):null,k.ultimo?h('span',{class:'chip',text:'Último: '+fechaCorta(k.ultimo)}):null))}):
+        k.saldo>0?h('span',{class:'chip warn',text:'Debe '+money(k.saldo)}):null,k.saldo<0?h('span',{class:'chip acc',text:'A favor '+money(-k.saldo)}):null,k.ultimo?h('span',{class:'chip',text:'Último: '+fechaCorta(k.ultimo)}):null))}):
     [h('div',{class:'empty',text:Object.keys(S.clientes).length?'Ningún cliente coincide.':'Aún no hay clientes. Créalos aquí o desde un pedido nuevo.'})]),
     h('button',{class:'btn wide',style:'margin-top:6px',onclick:()=>clienteForm()},'+ Cliente nuevo'))}
 function invCard(t,ll,va,pr,pend,tot,fi){const all=Math.max(1,ll+Math.max(0,va)+pr);const pc=n=>(Math.max(0,n)/all*100)+'%';
@@ -627,7 +638,7 @@ function vCaja(){const R=caja(rCaja);const {porCobrar}=calc();const neto=R.cobra
       fila('Botellones vendidos',(R.u.r18+R.u.v18)+' de 18,9 L · '+(R.u.r11+R.u.v11)+' de 11,9 L'),
       fila('Accesorios vendidos',ACC.map(([k,l])=>R.u[k]+' '+l.split(' ').slice(0,2).join(' ').toLowerCase()).join(' · ')),
             fila('Efectivo',money(R.met.efectivo||0)),fila('Nequi',money(R.met.nequi||0)),fila('Daviplata',money(R.met.daviplata||0)),
-      fila('Fiado (vendido sin cobrar)',money(R.fiado)),fila('Abonos recibidos',money(R.abonos)),fila('Gastos',money(R.gastos)),
+      fila('Fiado (vendido sin cobrar)',money(R.fiado)),fila('Abonos recibidos (incluye anticipados)',money(R.abonos)),fila('Pagado con saldo a favor',money(R.favor)),fila('Gastos',money(R.gastos)),
       fila('Costo embotelladora de lo vendido',money(R.costo)),fila('Ganancia estimada (ventas − embotelladora)',money(R.ventas-R.costo),true)),
     h('div',{class:'card tap row',onclick:()=>{fCli='deben';go('clientes')}},h('div',{class:'grow'},h('b',{text:'Por cobrar a clientes'}),h('div',{class:'muted',text:'Todo lo fiado pendiente. Toca para ver quién debe.'})),h('b',{class:'amt',text:money(porCobrar)})),
     (()=>{const [a,b]=rango(rCaja);const aq=Object.values(S.movs).filter(m=>m.tipo==='arqueo'&&m.fecha>=a&&m.fecha<=b).sort((x,y)=>y.ts-x.ts).slice(0,14);
